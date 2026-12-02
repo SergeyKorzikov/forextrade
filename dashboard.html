@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forex H1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f4f5;color:#162129;font:15px Inter,system-ui,sans-serif}main{max-width:1100px;margin:40px auto;padding:0 24px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:28px;margin:0}h2{font-size:18px;margin:0 0 18px}section{background:white;border:1px solid #dce1e4;border-radius:12px;padding:24px;margin:20px 0}p{line-height:1.6}.muted{color:#5c6971}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px}label{display:block;font-size:13px}input,select,button{font:inherit;padding:10px;border:1px solid #b6c1c7;border-radius:6px;max-width:100%}input,select{width:100%;margin-top:6px}input[type=checkbox]{width:auto}button{cursor:pointer;background:#172e40;color:white}button:disabled{opacity:.5;cursor:wait}.secondary{background:white;color:#162129}#message{min-height:22px;margin-top:12px;color:#a32d23}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px 8px;border-bottom:1px solid #e2e6e8;font-size:13px}th{color:#5c6971;font-weight:500}.scroll{overflow:auto}#events{list-style:none;padding:0;font-size:13px}#events li{padding:9px 0;border-bottom:1px solid #e2e6e8}#connection{font-size:13px}#key{font-family:monospace}small{display:block;margin-top:6px;color:#5c6971}@media(max-width:600px){main{margin:20px auto;padding:0 12px}section{padding:18px}}
+</style>
+<main>
+<header><h1>Forex H1</h1><span id="connection">Waiting for MT5</span></header>
+<p class="muted">EMA20/50 · closed H1 bars · 1.5 ATR stop · 2R target</p>
+<section><h2>MetaTrader 5 connection</h2>
+<label>Expert Advisor ConnectionToken<input id="key" type="password" readonly></label>
+<p><button id="copy" class="secondary">Copy key</button> <span id="account" class="muted"></span></p>
+<small>Run the application and MT5 on the same computer. Active SL/TP orders remain with the broker when the application stops.</small></section>
+<section><h2>New entries</h2><form id="settings">
+<div class="grid">
+<label>Mode<select name="mode"><option value="signals">Signals only</option><option value="demo">Demo trading</option><option value="live">Live trading</option></select></label>
+<label>Trade risk, % of equity<input name="risk_percent" type="number" min="0.01" max="3" step="0.01" required></label>
+<label>Symbols from MT5 Market Watch<input name="symbols" placeholder="EURUSD, GBPUSD" required></label>
+<label>Minimum stop distance, % of price<input name="min_stop_fraction" type="number" min="0" max="10" step="0.01" required></label>
+<label>Starting balance<input name="start_balance" type="number" min="1" step="0.01" required></label>
+<label>Local daily loss limit, %<input name="daily_loss_percent" type="number" min="0.1" max="50" step="0.1" required></label>
+<label>Overall loss limit, %<input name="max_loss_percent" type="number" min="0.1" max="50" step="0.1" required></label>
+<label>Combined open risk, %<input name="max_open_risk_percent" type="number" min="0.1" max="50" step="0.1" required></label>
+<label>Maximum account positions<input name="max_positions" type="number" min="1" max="20" step="1" required></label>
+<label>Daily loss reference override<input name="manual_day_reference" type="number" min="0" step="0.01" required><small>Use 0 to take the reference from the first account snapshot of the broker day.</small></label>
+</div>
+<p><label><input name="use_bb" type="checkbox"> Optional research Bollinger Band filter</label></p>
+<button id="save">Save</button> <button id="clear" type="button" class="secondary" hidden>Clear halt after review</button><div id="message" role="status"></div>
+</form><small>Signals-only mode disables new entries. Existing broker SL/TP orders remain active. Live accounts also require AllowRealAccount=true.</small></section>
+<section><h2>Markets</h2><div class="scroll"><table><thead><tr><th>Symbol</th><th>Connection</th><th>Bid / Ask</th><th>H1 signal</th><th>Status</th></tr></thead><tbody id="markets"></tbody></table></div></section>
+<section><h2>Recent commands</h2><div class="scroll"><table><thead><tr><th>Instrument</th><th>Side</th><th>Risk budget</th><th>Status</th><th>ID</th></tr></thead><tbody id="commands"></tbody></table></div></section>
+<section><h2>Journal</h2><ul id="events"></ul></section>
+</main>
+<script>
+const form=document.querySelector('#settings');let initialized=false;
+function cell(row,value){let td=document.createElement('td');td.textContent=value??'—';row.append(td)}
+function populate(data){
+ let cfg=data.config;document.querySelector("#clear").hidden=!data.halt;
+ if(!initialized){for(let [k,v] of Object.entries(cfg)){let el=form.elements[k];if(!el)continue;if(el.type==='checkbox')el.checked=v;else el.value=k==='symbols'?v.join(', '):k==='min_stop_fraction'?v*100:v}initialized=true}
+ document.querySelector('#key').value=data.connection_token;
+ document.querySelector('#account').textContent=data.account?'Account '+data.account:'No connected account';
+ let fresh=data.markets.filter(x=>Date.now()/1000-x.received<20);
+ document.querySelector('#connection').textContent=data.halt?'Execution review required':fresh.length?'MT5 connected · '+fresh.length+' instruments':'Waiting for MT5';
+ const markets=document.querySelector('#markets');markets.replaceChildren();
+ for(let m of data.markets){let row=document.createElement('tr');for(let v of [m.symbol,Date.now()/1000-m.received<20?'Connected':'No recent data',m.quote.bid+' / '+m.quote.ask,m.signal?.side===1?'Buy':m.signal?.side===-1?'Sell':'Skip',m.reason])cell(row,v);markets.append(row)}
+ const commands=document.querySelector('#commands');commands.replaceChildren();
+ for(let c of data.commands){let row=document.createElement('tr');for(let v of [c.symbol,c.side===1?'Buy':'Sell',c.risk.toFixed(2),c.state,c.id])cell(row,v);commands.append(row)}
+ const events=document.querySelector('#events');events.replaceChildren();
+ for(let e of data.events){let li=document.createElement('li');li.textContent=new Date(e.at*1000).toLocaleString()+' · '+e.text;events.append(li)}
+}
+async function refresh(){try{let r=await fetch('/api/status');if(!r.ok)throw Error('Open the link shown in the launcher');populate(await r.json())}catch(e){document.querySelector('#connection').textContent=e.message}}
+form.addEventListener('submit',async e=>{e.preventDefault();let obj={};
+for(let el of form.elements){if(!el.name)continue;obj[el.name]=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value}
+obj.symbols=obj.symbols.split(',').map(x=>x.trim()).filter(Boolean);obj.min_stop_fraction/=100;
+const save=document.querySelector('#save');save.disabled=true;
+try{let r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});let v=await r.json();if(!r.ok)throw Error(v.error);document.querySelector('#message').textContent='Settings saved';await refresh()}catch(e){document.querySelector('#message').textContent=e.message}finally{save.disabled=false}});
+document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(document.querySelector('#key').value);document.querySelector('#message').textContent='Key copied'}catch{document.querySelector('#key').type='text';document.querySelector('#key').select()}};
+document.querySelector("#clear").onclick=async()=>{try{let r=await fetch("/api/clear-halt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});let v=await r.json();if(!r.ok)throw Error(v.error);initialized=false;await refresh();document.querySelector("#message").textContent="Signals-only mode enabled"}catch(e){document.querySelector("#message").textContent=e.message}};
+refresh();setInterval(refresh,3000);
+</script></html>
