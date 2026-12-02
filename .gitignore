@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+data*/
+journal-export/
+*.sqlite*
+connection.key
+*.ex5
+.env
